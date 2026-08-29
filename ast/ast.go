@@ -1,5 +1,7 @@
 package ast
 
+import "fmt"
+
 type Node interface {
 	nodeMarker()
 }
@@ -16,12 +18,13 @@ type Statement interface {
 }
 
 type Section struct {
-	Name   string
-	Source *Source
-	Extracts []*Extract
-	Joins  []*Join
-	Select *SelectStmt
-	Sink   *Sink
+	Name       string
+	Source     *Source
+	Extracts   []*Extract
+	Joins      []*Join
+	Select     *SelectStmt
+	Sink       *Sink
+	Transforms []TransformChain
 }
 
 func (s *Section) nodeMarker()    {}
@@ -35,47 +38,59 @@ type Source struct {
 	Format string // "delta"
 }
 
+func (s *Source) nodeMarker() {}
+
 type Extract struct {
-	Explode   *ExtractExplode
+	Explode    *ExtractExplode
 	JsonSelect *JsonSelect
 	JsonExtract *JsonExtract
 }
 
+func (e *Extract) nodeMarker() {}
+
 type ExtractExplode struct {
-	Path  string   // e.g. "message.perAcquisition"
-	As    string   // "array"
+	Path   string // e.g. "message.perAcquisition"
+	As     string // "array"
 	Fields []*FieldDef
 }
 
 type JsonSelect struct {
-	Path   string   // e.g. "message"
+	Path   string // e.g. "message"
 	Fields []*FieldDef
 }
 
 type JsonExtract struct {
-	Path   string   // e.g. "perAcquisition.taxes"
-	As     string   // "array"
+	Path   string // e.g. "perAcquisition.taxes"
+	As     string // "array"
 	Fields []*FieldDef
+}
+
+type BinaryExpr struct {
+	Left     string
+	Operator string // "*", "+", "-", "/"
+	Right    string
 }
 
 type FieldDef struct {
 	Name         string
-	Source       string   // e.g. "client.name"
+	Source       string // e.g. "client.name"
 	Alias        string
-	DataType     string   // "string", "bigint", "date(YYYY-MM-DD)", "decimal(18,2)"
-	ComputedExpr string   // e.g. "quantity * price"
-	JsonColumn   string   // json column to extract from (e.g. "message", "exploded")
+	DataType     string // "string", "bigint", "date(YYYY-MM-DD)", "decimal(18,2)"
+	ComputedExpr *BinaryExpr
+	JsonColumn   string // json column to extract from (e.g. "message", "exploded")
 }
 
 type Join struct {
-	Left     string
-	Right    string
+	Left       string
+	Right      string
 	LeftAlias  string
 	RightAlias string
-	Condition *JoinCondition
-	JoinType  string // "inner", "left", "right", ""
-	Select    *SelectStmt
+	Condition  *JoinCondition
+	JoinType   string // "inner", "left", "right", ""
+	Select     *SelectStmt
 }
+
+func (j *Join) nodeMarker() {}
 
 type JoinCondition struct {
 	LeftRefs  []string
@@ -83,22 +98,23 @@ type JoinCondition struct {
 }
 
 type SelectStmt struct {
-	Fields     []SelectField
-	Transforms []TransformChain
-	Source     string   // optional name for source if select is at section level
+	Fields []SelectField
+	Source string // optional name for source if select is at section level
 }
 
+func (s *SelectStmt) nodeMarker() {}
+
 type SelectField struct {
-	Name       string
-	Alias      string
-	DataType   string
-	Transform  *TransformChain
-	Function   string // "" or "year"/"month"/"day"
+	Name      string
+	Alias     string
+	DataType  string
+	Transform *TransformChain
+	Function  string // "" or "year"/"month"/"day"
 }
 
 type TransformChain struct {
 	Steps []TransformStep
-	Alias  string
+	Alias string
 }
 
 type TransformStep struct {
@@ -114,4 +130,44 @@ type Sink struct {
 	Format      string
 	Mode        string // "overwrite", "append", "merge"
 	PartitionBy []string
+}
+
+func (s *Sink) nodeMarker() {}
+
+func (s *Section) String() string { return fmt.Sprintf("Section(%s)", s.Name) }
+
+func (j *Join) String() string {
+	return fmt.Sprintf("Join(%s/%s->%s)", j.Left, j.LeftAlias, j.Right)
+}
+
+type Visitor interface {
+	Visit(node Node) bool
+}
+
+func Walk(v Visitor, node Node) {
+	if !v.Visit(node) {
+		return
+	}
+	switch n := node.(type) {
+	case *Program:
+		for _, s := range n.Statements {
+			Walk(v, s)
+		}
+	case *Section:
+		if n.Source != nil {
+			Walk(v, n.Source)
+		}
+		for _, e := range n.Extracts {
+			Walk(v, e)
+		}
+		for _, jn := range n.Joins {
+			Walk(v, jn)
+		}
+		if n.Select != nil {
+			Walk(v, n.Select)
+		}
+		if n.Sink != nil {
+			Walk(v, n.Sink)
+		}
+	}
 }

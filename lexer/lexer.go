@@ -53,7 +53,7 @@ func (l *Lexer) NextToken() token.Token {
 	case ')':
 		tok = l.newToken(token.RPAREN, ")")
 	case ':':
-		tok = l.newToken(token.COLON, ":")
+		tok = l.newToken(":", ":")
 	case '*':
 		tok = l.newToken(token.ASTERISK, "*")
 	case '.':
@@ -83,13 +83,13 @@ func (l *Lexer) NextToken() token.Token {
 		}
 	case '"':
 		tok.Type = token.STRING
-		tok.Literal = l.readString()
+		tok.Literal = l.readDelimitedString('"')
 		tok.Line = l.line
 		tok.Column = l.column
 		return tok
 	case '\'':
 		tok.Type = token.STRING
-		tok.Literal = l.readSingleQuotedString()
+		tok.Literal = l.readDelimitedString('\'')
 		tok.Line = l.line
 		tok.Column = l.column
 		return tok
@@ -136,9 +136,18 @@ func (l *Lexer) newToken(tokenType token.TokenType, literal string) token.Token 
 
 func (l *Lexer) skipWhitespace() {
 	for l.ch == ' ' || l.ch == '\t' || l.ch == '\n' || l.ch == '\r' {
-		if l.ch == '\n' {
+		switch l.ch {
+		case '\n':
 			l.line++
 			l.column = 0
+		case '\r':
+			l.line++
+			l.column = 0
+			if l.peekChar() == '\n' {
+				l.readChar()
+			}
+		case '\t':
+			l.column += 3
 		}
 		l.readChar()
 	}
@@ -188,26 +197,10 @@ func (l *Lexer) readNumber() (string, bool, bool) {
 	return string(l.input[start:l.position]), isFloat, isDate
 }
 
-func (l *Lexer) readString() string {
+func (l *Lexer) readDelimitedString(delim rune) string {
 	l.readChar()
 	start := l.position
-	for l.ch != '"' && l.ch != 0 {
-		if l.ch == '\\' {
-			l.readChar()
-		}
-		l.readChar()
-	}
-	end := l.position
-	if l.ch != 0 {
-		l.readChar()
-	}
-	return string(l.input[start:end])
-}
-
-func (l *Lexer) readSingleQuotedString() string {
-	l.readChar()
-	start := l.position
-	for l.ch != '\'' && l.ch != 0 {
+	for l.ch != delim && l.ch != 0 {
 		if l.ch == '\\' {
 			l.readChar()
 		}

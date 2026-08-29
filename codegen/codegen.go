@@ -2,40 +2,56 @@ package codegen
 
 import (
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/derekmartinsdev/duckdb_deltalake/ast"
 )
 
-func Generate(prog *ast.Program) string {
-	var b strings.Builder
-
-	b.WriteString("from pyspark.sql import SparkSession\n")
-	b.WriteString("import pyspark.sql.functions as F\n\n\n")
-	b.WriteString("spark = SparkSession.builder.appName(\"job\").getOrCreate()\n\n")
+func Generate(w io.Writer, prog *ast.Program) error {
+	_, err := fmt.Fprint(w, "from pyspark.sql import SparkSession\n")
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprint(w, "import pyspark.sql.functions as F\n\n\n")
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprint(w, "spark = SparkSession.builder.appName(\"job\").getOrCreate()\n\n")
+	if err != nil {
+		return err
+	}
 
 	for _, stmt := range prog.Statements {
 		sec, ok := stmt.(*ast.Section)
 		if !ok {
 			continue
 		}
-		generateSection(&b, sec)
+		if err := generateSection(w, sec); err != nil {
+			return err
+		}
 	}
 
-	return b.String()
+	return nil
 }
 
-func generateSection(b *strings.Builder, sec *ast.Section) {
+func generateSection(w io.Writer, sec *ast.Section) error {
 	varName := "df_" + sec.Name
 	isDerived := false
 
 	if sec.Source != nil {
 		src := sec.Source
 		if src.From == "s3" {
-			fmt.Fprintf(b, "%s = spark.read.format(%q).load(%q)\n",
+			_, err := fmt.Fprintf(w, "%s = spark.read.format(%q).load(%q)\n",
 				varName, src.Format, "s3a://"+src.Bucket+"/"+src.Prefix)
+			if err != nil {
+				return err
+			}
 		} else if src.From != "" {
-			fmt.Fprintf(b, "%s = df_%s\n", varName, src.From)
+			_, err := fmt.Fprintf(w, "%s = df_%s\n", varName, src.From)
+			if err != nil {
+				return err
+			}
 			isDerived = true
 		}
 	}
@@ -49,12 +65,19 @@ func generateSection(b *strings.Builder, sec *ast.Section) {
 			col, jsonPath := splitExplodePath(ext.Explode.Path)
 			explodeCol = "exploded"
 			jsonCol = explodeCol
+			schemaType := schemaFromAs(ext.Explode.As)
 			if isDerived {
-				fmt.Fprintf(b, "%s = %s.withColumn(%q, F.explode(F.from_json(F.col(%q), %q))).select(%q)\n",
-					varName, varName, explodeCol, col, "array<string>", explodeCol+".*")
+				_, err := fmt.Fprintf(w, "%s = %s.withColumn(%q, F.explode(F.from_json(F.col(%q), %q))).select(%q)\n",
+					varName, varName, explodeCol, col, schemaType, explodeCol+".*")
+				if err != nil {
+					return err
+				}
 			} else {
-				fmt.Fprintf(b, "%s = %s.withColumn(%q, F.explode(F.from_json(F.get_json_object(F.col(%q), %q), %q))).select(%q)\n",
-					varName, varName, explodeCol, col, jsonPath, "array<string>", explodeCol+".*")
+				_, err := fmt.Fprintf(w, "%s = %s.withColumn(%q, F.explode(F.from_json(F.get_json_object(F.col(%q), %q), %q))).select(%q)\n",
+					varName, varName, explodeCol, col, jsonPath, schemaType, explodeCol+".*")
+				if err != nil {
+					return err
+				}
 			}
 			allFields = append(allFields, ext.Explode.Fields...)
 		}
@@ -71,13 +94,20 @@ func generateSection(b *strings.Builder, sec *ast.Section) {
 			}
 			explodeCol = "exploded"
 			jsonCol = explodeCol
+			schemaType := schemaFromAs(ext.JsonExtract.As)
 			if isDerived {
-				fmt.Fprintf(b, "%s = %s.withColumn(%q, F.explode(F.from_json(F.col(%q), %q))).select(%q)\n",
-					varName, varName, explodeCol, col, "array<string>", explodeCol+".*")
+				_, err := fmt.Fprintf(w, "%s = %s.withColumn(%q, F.explode(F.from_json(F.col(%q), %q))).select(%q)\n",
+					varName, varName, explodeCol, col, schemaType, explodeCol+".*")
+				if err != nil {
+					return err
+				}
 			} else {
 				_, jsonPath := splitExplodePath(ext.JsonExtract.Path)
-				fmt.Fprintf(b, "%s = %s.withColumn(%q, F.explode(F.from_json(F.get_json_object(F.col(%q), %q), %q))).select(%q)\n",
-					varName, varName, explodeCol, col, jsonPath, "array<string>", explodeCol+".*")
+				_, err := fmt.Fprintf(w, "%s = %s.withColumn(%q, F.explode(F.from_json(F.get_json_object(F.col(%q), %q), %q))).select(%q)\n",
+					varName, varName, explodeCol, col, jsonPath, schemaType, explodeCol+".*")
+				if err != nil {
+					return err
+				}
 			}
 			allFields = append(allFields, ext.JsonExtract.Fields...)
 		}
@@ -88,49 +118,90 @@ func generateSection(b *strings.Builder, sec *ast.Section) {
 		nameMap := buildAliasMap(allFields)
 
 		if len(regular) > 0 {
-			fmt.Fprintf(b, "%s = %s.select(\n", varName, varName)
+			_, err := fmt.Fprintf(w, "%s = %s.select(\n", varName, varName)
+			if err != nil {
+				return err
+			}
 			for i, f := range regular {
 				comma := ","
 				if i == len(regular)-1 {
 					comma = ""
 				}
 				if isDerived && f.JsonColumn != "exploded" {
-					fmt.Fprintf(b, "    %s%s\n", buildDerivedFieldExpr(f), comma)
+					_, err := fmt.Fprintf(w, "    %s%s\n", buildDerivedFieldExpr(f), comma)
+					if err != nil {
+						return err
+					}
 				} else {
-					fmt.Fprintf(b, "    %s%s\n", buildJsonFieldExpr(f, jsonCol), comma)
+					_, err := fmt.Fprintf(w, "    %s%s\n", buildJsonFieldExpr(f, jsonCol), comma)
+					if err != nil {
+						return err
+					}
 				}
 			}
-			b.WriteString(")\n")
+			_, err = fmt.Fprint(w, ")\n")
+			if err != nil {
+				return err
+			}
+		}
+		totalTransformSteps := len(computed)
+		for _, tc := range sec.Transforms {
+			totalTransformSteps += len(tc.Steps)
+		}
+		if totalTransformSteps >= 5 {
+			_, err := fmt.Fprintf(w, "# %s %d withColumn calls detected. Consider merging into a single select().\n", "\u26a0\ufe0f", totalTransformSteps)
+			if err != nil {
+				return err
+			}
 		}
 		for _, f := range computed {
-			emitComputedColumn(b, varName, f, nameMap)
+			if err := emitComputedColumn(w, varName, f, nameMap); err != nil {
+				return err
+			}
 		}
 	}
 
 	for _, join := range sec.Joins {
-		generateJoin(b, varName, join)
+		if err := generateJoin(w, varName, join); err != nil {
+			return err
+		}
 	}
 
-	if sec.Select != nil {
-		for _, tc := range sec.Select.Transforms {
-			generateTransform(b, varName, &tc)
+	for _, tc := range sec.Transforms {
+		if err := generateTransform(w, varName, &tc); err != nil {
+			return err
 		}
 	}
 
 	if sec.Select != nil && len(sec.Select.Fields) > 0 {
-		generateSelect(b, varName, sec.Select)
+		if err := generateSelect(w, varName, sec.Select); err != nil {
+			return err
+		}
 	}
 
 	if sec.Sink != nil {
-		generateSink(b, varName, sec.Sink)
+		if err := generateSink(w, varName, sec.Sink); err != nil {
+			return err
+		}
 	}
 
-	b.WriteString("\n")
+	_, err := fmt.Fprint(w, "\n")
+	return err
+}
+
+func schemaFromAs(as string) string {
+	if as == "" {
+		return "array<string>"
+	}
+	if as == "array" {
+		return "array<string>"
+	}
+	return as
 }
 
 func splitFields(fields []*ast.FieldDef) (regular, computed []*ast.FieldDef) {
 	for _, f := range fields {
-		if f.ComputedExpr != "" {
+		if f.ComputedExpr != nil {
 			computed = append(computed, f)
 		} else {
 			regular = append(regular, f)
@@ -155,21 +226,24 @@ func buildAliasMap(fields []*ast.FieldDef) map[string]string {
 	return m
 }
 
-func emitComputedColumn(b *strings.Builder, varName string, f *ast.FieldDef, nameMap map[string]string) {
-	parts := strings.Split(f.ComputedExpr, " * ")
-	left := parts[0]
-	right := parts[1]
+func emitComputedColumn(w io.Writer, varName string, f *ast.FieldDef, nameMap map[string]string) error {
+	if f.ComputedExpr == nil {
+		return nil
+	}
+	left := f.ComputedExpr.Left
+	right := f.ComputedExpr.Right
 	if a, ok := nameMap[left]; ok {
 		left = a
 	}
 	if a, ok := nameMap[right]; ok {
 		right = a
 	}
-	expr := fmt.Sprintf("(F.col(%q) * F.col(%q))", left, right)
+	expr := fmt.Sprintf("(F.col(%q) %s F.col(%q))", left, f.ComputedExpr.Operator, right)
 	if f.DataType != "" {
 		expr += fmt.Sprintf(".cast(%q)", f.DataType)
 	}
-	fmt.Fprintf(b, "%s = %s.withColumn(%q, %s)\n", varName, varName, f.Alias, expr)
+	_, err := fmt.Fprintf(w, "%s = %s.withColumn(%q, %s)\n", varName, varName, f.Alias, expr)
+	return err
 }
 
 func splitExplodePath(path string) (col, jsonPath string) {
@@ -220,11 +294,14 @@ func buildJsonFieldExpr(f *ast.FieldDef, jsonCol string) string {
 	return expr
 }
 
-func generateSelect(b *strings.Builder, varName string, sel *ast.SelectStmt) {
+func generateSelect(w io.Writer, varName string, sel *ast.SelectStmt) error {
 	if len(sel.Fields) == 0 {
-		return
+		return nil
 	}
-	fmt.Fprintf(b, "%s = %s.select(\n", varName, varName)
+	_, err := fmt.Fprintf(w, "%s = %s.select(\n", varName, varName)
+	if err != nil {
+		return err
+	}
 	for i, f := range sel.Fields {
 		comma := ","
 		if i == len(sel.Fields)-1 {
@@ -245,12 +322,16 @@ func generateSelect(b *strings.Builder, varName string, sel *ast.SelectStmt) {
 		if f.Alias != "" {
 			alias = f.Alias
 		}
-		fmt.Fprintf(b, "    %s.alias(%q)%s\n", expr, alias, comma)
+		_, err = fmt.Fprintf(w, "    %s.alias(%q)%s\n", expr, alias, comma)
+		if err != nil {
+			return err
+		}
 	}
-	b.WriteString(")\n")
+	_, err = fmt.Fprint(w, ")\n")
+	return err
 }
 
-func generateJoin(b *strings.Builder, varName string, join *ast.Join) {
+func generateJoin(w io.Writer, varName string, join *ast.Join) error {
 	joinType := "inner"
 	if join.JoinType != "" {
 		joinType = join.JoinType
@@ -273,7 +354,7 @@ func generateJoin(b *strings.Builder, varName string, join *ast.Join) {
 			}
 			rightRef := join.Condition.RightRefs[i]
 			condParts = append(condParts,
-				fmt.Sprintf("F.col(%q) == F.col(%q)", 				leftRef, rightRef))
+				fmt.Sprintf("F.col(%q) == F.col(%q)", leftRef, rightRef))
 		}
 	}
 
@@ -282,15 +363,21 @@ func generateJoin(b *strings.Builder, varName string, join *ast.Join) {
 		condition = "F.lit(True)"
 	}
 
-	fmt.Fprintf(b, "%s = %s.alias(%q).join(%s.alias(%q), %s, %q)\n",
+	_, err := fmt.Fprintf(w, "%s = %s.alias(%q).join(%s.alias(%q), %s, %q)\n",
 		varName, varName, leftAlias, rightDF, rightAlias, condition, joinType)
+	if err != nil {
+		return err
+	}
 
 	if join.Select != nil && len(join.Select.Fields) > 0 {
-		generateSelect(b, varName, join.Select)
+		if err := generateSelect(w, varName, join.Select); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
-func generateSink(b *strings.Builder, varName string, sink *ast.Sink) {
+func generateSink(w io.Writer, varName string, sink *ast.Sink) error {
 	mode := sink.Mode
 	if mode == "" {
 		mode = "overwrite"
@@ -305,40 +392,46 @@ func generateSink(b *strings.Builder, varName string, sink *ast.Sink) {
 		partitionClause = ".partitionBy(" + strings.Join(parts, ",") + ")"
 	}
 
-	fmt.Fprintf(b, "%s.write.format(%q).mode(%q)%s.save(%q)\n",
+	_, err := fmt.Fprintf(w, "%s.write.format(%q).mode(%q)%s.save(%q)\n",
 		varName, sink.Format, mode, partitionClause, "s3a://"+sink.Bucket+"/"+sink.Prefix)
+	return err
 }
 
-func generateTransform(b *strings.Builder, varName string, tc *ast.TransformChain) {
+func generateTransform(w io.Writer, varName string, tc *ast.TransformChain) error {
 	alias := tc.Alias
 
 	for _, step := range tc.Steps {
+		var err error
 		switch step.Type {
 		case "col":
 			source := step.Args[0]
-			fmt.Fprintf(b, "%s = %s.withColumn(%q, F.col(%q))\n", varName, varName, alias, source)
+			_, err = fmt.Fprintf(w, "%s = %s.withColumn(%q, F.col(%q))\n", varName, varName, alias, source)
 		case "cast":
 			castType := strings.Join(step.Args, "")
-			fmt.Fprintf(b, "%s = %s.withColumn(%q, F.col(%q).cast(%q))\n", varName, varName, alias, alias, castType)
+			_, err = fmt.Fprintf(w, "%s = %s.withColumn(%q, F.col(%q).cast(%q))\n", varName, varName, alias, alias, castType)
 		case "default":
 			val := step.Args[0]
-			fmt.Fprintf(b, "%s = %s.withColumn(%q, F.coalesce(F.col(%q), %s))\n",
+			_, err = fmt.Fprintf(w, "%s = %s.withColumn(%q, F.coalesce(F.col(%q), %s))\n",
 				varName, varName, alias, alias, formatLit(val))
 		case "replace":
 			old := step.Args[0]
 			new := step.Args[1]
 			escaped := strings.ReplaceAll(old, ".", "\\.")
-			fmt.Fprintf(b, "%s = %s.withColumn(%q, F.regexp_replace(F.col(%q), %q, %q))\n",
+			_, err = fmt.Fprintf(w, "%s = %s.withColumn(%q, F.regexp_replace(F.col(%q), %q, %q))\n",
 				varName, varName, alias, alias, escaped, new)
 		case "prefix":
 			str := step.Args[0]
-			fmt.Fprintf(b, "%s = %s.withColumn(%q, F.concat(F.lit(%q), F.col(%q)))\n",
+			_, err = fmt.Fprintf(w, "%s = %s.withColumn(%q, F.concat(F.lit(%q), F.col(%q)))\n",
 				varName, varName, alias, str, alias)
 		case "hash":
-			fmt.Fprintf(b, "%s = %s.withColumn(%q, F.sha2(F.col(%q), 256))\n",
+			_, err = fmt.Fprintf(w, "%s = %s.withColumn(%q, F.sha2(F.col(%q), 256))\n",
 				varName, varName, alias, alias)
 		}
+		if err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 func formatLit(val string) string {

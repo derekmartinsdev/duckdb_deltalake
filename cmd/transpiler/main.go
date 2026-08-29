@@ -1,7 +1,9 @@
 package main
 
 import (
+	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -9,22 +11,46 @@ import (
 	"github.com/derekmartinsdev/duckdb_deltalake/parser"
 )
 
+const version = "0.1.0"
+
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprintf(os.Stderr, "usage: transpiler <input.sieve>\n")
-		os.Exit(1)
+	var output string
+	var showVersion bool
+
+	flag.StringVar(&output, "o", "", "output file path")
+	flag.BoolVar(&showVersion, "version", false, "print version and exit")
+	flag.Parse()
+
+	if showVersion {
+		fmt.Println("transpiler version", version)
+		return
 	}
 
-	path := os.Args[1]
-	typ, known := detectType(path)
-	if !known {
-		fmt.Fprintf(os.Stderr, "warning: unrecognized file extension for %q, processing anyway\n", path)
-	}
-	fmt.Fprintf(os.Stderr, "type: %s\n", typ)
+	var input io.Reader
+	var path string
 
-	content, err := os.ReadFile(path)
+	args := flag.Args()
+	if len(args) >= 1 {
+		path = args[0]
+		typ, known := detectType(path)
+		if !known {
+			fmt.Fprintf(os.Stderr, "warning: unrecognized file extension for %q, processing anyway\n", path)
+		}
+		fmt.Fprintf(os.Stderr, "type: %s\n", typ)
+		f, err := os.Open(path)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error reading file %q: %v\n", path, err)
+			os.Exit(1)
+		}
+		defer f.Close()
+		input = f
+	} else {
+		input = os.Stdin
+	}
+
+	content, err := io.ReadAll(input)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error reading file %q: %v\n", path, err)
+		fmt.Fprintf(os.Stderr, "error reading input: %v\n", err)
 		os.Exit(1)
 	}
 
@@ -38,7 +64,23 @@ func main() {
 		os.Exit(1)
 	}
 
-	fmt.Print(codegen.Generate(program))
+	var w io.Writer
+	if output != "" {
+		f, err := os.Create(output)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error creating output file %q: %v\n", output, err)
+			os.Exit(1)
+		}
+		defer f.Close()
+		w = f
+	} else {
+		w = os.Stdout
+	}
+
+	if err := codegen.Generate(w, program); err != nil {
+		fmt.Fprintf(os.Stderr, "error generating code: %v\n", err)
+		os.Exit(1)
+	}
 }
 
 func detectType(path string) (string, bool) {

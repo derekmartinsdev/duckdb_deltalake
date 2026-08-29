@@ -22,7 +22,6 @@ const (
 	COMMA    = ","
 	LPAREN   = "("
 	RPAREN   = ")"
-	COLON    = ":"
 	ASSIGN   = "="
 	PIPE     = "|"
 	ASTERISK = "*"
@@ -60,12 +59,12 @@ const (
 	LEFT        = "LEFT"
 	RIGHT       = "RIGHT"
 	INNER       = "INNER"
+	SELECT      = "SELECT"
+	EXPLODE     = "EXPLODE"
 	YEAR        = "YEAR"
 	MONTH       = "MONTH"
 	DAY         = "DAY"
 	OR          = "OR"
-	SELECT      = "SELECT"
-	EXPLODE     = "EXPLODE"
 )
 
 var keywords = map[string]TokenType{
@@ -80,8 +79,6 @@ var keywords = map[string]TokenType{
 	"json":        JSON,
 	"select":      SELECT,
 	"explode":     EXPLODE,
-	"message":     MESSAGE,
-	"array":       ARRAY,
 	"string":      TYPE_STRING,
 	"bigint":      BIGINT,
 	"date":        TYPE_DATE,

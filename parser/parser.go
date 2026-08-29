@@ -103,13 +103,17 @@ func (p *Parser) isBodyKeyword() bool {
 	}
 }
 
-func (p *Parser) isTypeKeyword(tok token.Token) bool {
-	switch tok.Type {
-	case token.TYPE_STRING, token.BIGINT, token.TYPE_DATE, token.DECIMAL:
+func (p *Parser) isTypeKeyword(t token.TokenType) bool {
+	switch t {
+	case token.TYPE_STRING, token.BIGINT, token.TYPE_DATE, token.DECIMAL, token.FLOAT, token.INT:
 		return true
 	default:
 		return false
 	}
+}
+
+func (p *Parser) isIdentOrDateFunc() bool {
+	return p.curTokenIs(token.IDENT) || isDateFunc(p.curToken)
 }
 
 func (p *Parser) parseSection() *ast.Section {
@@ -127,19 +131,11 @@ func (p *Parser) parseSection() *ast.Section {
 				section.Extracts = append(section.Extracts, ext)
 			}
 		case token.SELECT:
-			newSelect := p.parseSelect()
-			if section.Select != nil {
-				newSelect.Transforms = section.Select.Transforms
-			}
-			section.Select = newSelect
+			section.Select = p.parseSelect()
 		case token.TO:
 			section.Sink = p.parseSink()
 		case token.TRANSFORM:
-			transforms := p.parseTransformBlock()
-			if section.Select == nil {
-				section.Select = &ast.SelectStmt{}
-			}
-			section.Select.Transforms = transforms
+			section.Transforms = p.parseTransformBlock()
 		case token.ASSIGN:
 			return p.parseDerivedSection(section)
 		default:
@@ -249,6 +245,7 @@ func (p *Parser) parseExplode() *ast.Extract {
 	path := p.parseDottedPath()
 
 	if !p.curTokenIs(token.ARRAY) {
+		p.error("expected 'array' after json explode path. Did you mean 'json explode message.items array'?")
 		return nil
 	}
 	p.nextToken()
@@ -268,6 +265,7 @@ func (p *Parser) parseJsonExtract() *ast.Extract {
 	path := p.parseDottedPath()
 
 	if !p.curTokenIs(token.ARRAY) {
+		p.error("expected 'array' after json extract path. Did you mean 'json extract message.items array'?")
 		return nil
 	}
 	p.nextToken()
@@ -288,24 +286,20 @@ func (p *Parser) parseExtractFields(jsonCol string) []*ast.FieldDef {
 		if p.curTokenIs(token.IDENT) {
 			source := p.parseDottedPath()
 
-			computedExpr := ""
+			computedExpr := (*ast.BinaryExpr)(nil)
 			if p.curTokenIs(token.ASTERISK) {
 				left := source
 				p.nextToken()
 				right := p.curToken.Literal
 				p.nextToken()
-				computedExpr = left + " * " + right
+				computedExpr = &ast.BinaryExpr{Left: left, Operator: "*", Right: right}
 				source = ""
 			}
 
-			alias := ""
-			if p.curTokenIs(token.IDENT) && !p.isTypeKeyword(p.curToken) && !p.peekTokenIs(token.DOT) && p.curToken.Column > 1 && !isDateFunc(p.peekToken) && !p.isTypeKeyword(p.peekToken) {
-				alias = p.curToken.Literal
-				p.nextToken()
-			}
+			alias := p.parseAlias()
 
 			dataType := ""
-			if p.isTypeKeyword(p.curToken) {
+			if p.isTypeKeyword(p.curToken.Type) {
 				dataType = p.parseDataType()
 			}
 
@@ -348,7 +342,7 @@ func (p *Parser) parseSelectFields() []ast.SelectField {
 			p.nextToken()
 			continue
 		}
-		if !p.curTokenIs(token.IDENT) {
+		if !p.isIdentOrDateFunc() {
 			break
 		}
 
@@ -372,17 +366,14 @@ func (p *Parser) parseSelectFields() []ast.SelectField {
 			p.nextToken()
 		}
 
-		if p.curTokenIs(token.IDENT) && !p.isTypeKeyword(p.curToken) && !p.peekTokenIs(token.DOT) && p.curToken.Column > 1 {
-			alias = p.curToken.Literal
-			p.nextToken()
-		}
+		alias = p.parseAlias()
 
 		if p.curTokenIs(token.COMMA) {
 			p.nextToken()
 		}
 
 		dataType := ""
-		if p.isTypeKeyword(p.curToken) {
+		if p.isTypeKeyword(p.curToken.Type) {
 			dataType = p.parseDataType()
 		}
 
@@ -439,6 +430,18 @@ func (p *Parser) parseDottedPath() string {
 	}
 
 	return strings.Join(parts, ".")
+}
+
+func (p *Parser) parseAlias() string {
+	if !p.isIdentOrDateFunc() || p.isTypeKeyword(p.curToken.Type) || p.peekTokenIs(token.DOT) || p.curToken.Column <= 1 {
+		return ""
+	}
+	if isDateFunc(p.peekToken) || p.isTypeKeyword(p.peekToken.Type) {
+		return ""
+	}
+	alias := p.curToken.Literal
+	p.nextToken()
+	return alias
 }
 
 func (p *Parser) parseDataType() string {
@@ -626,19 +629,11 @@ func (p *Parser) parseDerivedSection(sec *ast.Section) *ast.Section {
 	for !p.curTokenIs(token.EOF) && !p.isSectionStart() {
 		switch {
 		case p.curTokenIs(token.SELECT):
-			newSelect := p.parseSelect()
-			if sec.Select != nil {
-				newSelect.Transforms = sec.Select.Transforms
-			}
-			sec.Select = newSelect
+			sec.Select = p.parseSelect()
 		case p.curTokenIs(token.TO):
 			sec.Sink = p.parseSink()
 		case p.curTokenIs(token.TRANSFORM):
-			transforms := p.parseTransformBlock()
-			if sec.Select == nil {
-				sec.Select = &ast.SelectStmt{}
-			}
-			sec.Select.Transforms = transforms
+			sec.Transforms = p.parseTransformBlock()
 		default:
 			p.nextToken()
 		}
@@ -684,7 +679,7 @@ func (p *Parser) parseTransformBlock() []ast.TransformChain {
 				Args: []string{sourcePath},
 			})
 
-			if p.isTypeKeyword(p.curToken) {
+			if p.isTypeKeyword(p.curToken.Type) {
 				chain.Steps = append(chain.Steps, ast.TransformStep{
 					Type: "cast",
 					Args: []string{p.parseDataType()},
@@ -703,11 +698,11 @@ func (p *Parser) parseTransformBlock() []ast.TransformChain {
 				var args []string
 				if p.curTokenIs(token.LPAREN) {
 					args = p.parseArgsList()
-				} else if p.isTypeKeyword(p.curToken) {
+				} else if p.isTypeKeyword(p.curToken.Type) {
 					args = []string{p.parseDataType()}
 				}
 
-				if p.isTypeKeyword(p.curToken) {
+				if p.isTypeKeyword(p.curToken.Type) {
 					p.parseDataType()
 				}
 
