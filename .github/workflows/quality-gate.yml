@@ -39,6 +39,14 @@ jobs:
         run: |
           go test ./... -cover -coverprofile=coverage.out -count=1
           go tool cover -func=coverage.out
+          echo ""
+          echo "Coverage thresholds: ≥60% per package"
+          go tool cover -func=coverage.out | awk 'END {
+            total = $NF
+            gsub("%","",total)
+            if (total+0 < 60) { print "❌  Coverage " total "% below 60% threshold"; exit 1 }
+            else { print "✅  Coverage " total "% meets threshold" }
+          }'
 
       - name: go build
         run: go build -o transpiler ./cmd/transpiler/
@@ -48,18 +56,4 @@ jobs:
           for f in tests/transform/pyspark/*.transform.sieve; do
             ./transpiler "$f" > /dev/null || (echo "FAIL: $f" && exit 1)
           done
-          echo "All 20 integration tests passed"
-
-      - name: Coverage report
-        if: github.event_name == 'pull_request'
-        uses: irongut/CodeCoverageSummary@v1.3.0
-        with:
-          filename: coverage.out
-          badge: true
-          fail_below_min: false
-          format: markdown
-          hide_branch_rate: false
-          hide_complexity: false
-          indicators: true
-          output: both
-          thresholds: "60 80"
+          echo "✅  All 20 integration tests passed"

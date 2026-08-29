@@ -75,6 +75,7 @@ quality-gate:
 	fi
 	@echo "✅  tests: all passing"
 	@go tool cover -func=coverage.out | tail -1
+	@go tool cover -func=coverage.out | awk 'END {total=$$NF; gsub("%","",total); if(total+0<60) {print "❌  Coverage below 60%"; exit 1} else {print "✅  Coverage ≥60%"; exit 0}}'
 	@echo ""
 	@echo "[6/6] go build..."
 	@go build -o transpiler ./cmd/transpiler/ || (echo "❌  build: compilation failed" && exit 1)
