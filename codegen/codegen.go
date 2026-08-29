@@ -33,7 +33,7 @@ func generateSection(b *strings.Builder, sec *ast.Section) {
 		src := sec.Source
 		if src.From == "s3" {
 			fmt.Fprintf(b, "%s = spark.read.format(%q).load(%q)\n",
-				varName, src.Format, "s3://"+src.Bucket+"/"+src.Prefix)
+				varName, src.Format, "s3a://"+src.Bucket+"/"+src.Prefix)
 		} else if src.From != "" {
 			fmt.Fprintf(b, "%s = df_%s\n", varName, src.From)
 			isDerived = true
@@ -306,7 +306,7 @@ func generateSink(b *strings.Builder, varName string, sink *ast.Sink) {
 	}
 
 	fmt.Fprintf(b, "%s.write.format(%q).mode(%q)%s.save(%q)\n",
-		varName, sink.Format, mode, partitionClause, "s3://"+sink.Bucket+"/"+sink.Prefix)
+		varName, sink.Format, mode, partitionClause, "s3a://"+sink.Bucket+"/"+sink.Prefix)
 }
 
 func generateTransform(b *strings.Builder, varName string, tc *ast.TransformChain) {
