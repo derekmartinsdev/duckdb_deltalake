@@ -27,7 +27,7 @@ type Section struct {
 	Transforms []TransformChain
 }
 
-func (s *Section) nodeMarker()    {}
+func (s *Section) nodeMarker()      {}
 func (s *Section) statementMarker() {}
 
 type Source struct {
@@ -41,8 +41,8 @@ type Source struct {
 func (s *Source) nodeMarker() {}
 
 type Extract struct {
-	Explode    *ExtractExplode
-	JsonSelect *JsonSelect
+	Explode     *ExtractExplode
+	JsonSelect  *JsonSelect
 	JsonExtract *JsonExtract
 }
 

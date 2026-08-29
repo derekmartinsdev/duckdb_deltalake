@@ -19,7 +19,7 @@ func TestLookupIdentKeywords(t *testing.T) {
 		{"select", SELECT},
 		{"explode", EXPLODE},
 		{"message", IDENT},
-		{"array", IDENT},
+		{"array", ARRAY},
 		{"string", TYPE_STRING},
 		{"bigint", BIGINT},
 		{"date", TYPE_DATE},

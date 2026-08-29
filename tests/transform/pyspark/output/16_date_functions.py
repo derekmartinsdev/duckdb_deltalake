@@ -10,6 +10,9 @@ df_date_functions = df_date_functions.select(
     F.get_json_object(F.col("message"), "$.timestamp").alias("timestamp").cast("date(YYYY-MM-DD)")
 )
 df_date_functions = df_date_functions.select(
-    F.col("timestamp").alias("timestamp")
+    F.col("timestamp").alias("timestamp"),
+    F.year(F.col("timestamp")).cast("date(YYYY)").alias("year"),
+    F.date_format(F.col("timestamp"), "yyyy-MM").cast("date(YYYY-MM)").alias("month"),
+    F.dayofmonth(F.col("timestamp")).cast("date(YYYY-MM-DD)").alias("day")
 )
 

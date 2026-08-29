@@ -63,27 +63,8 @@ func (p *Parser) peekTokenIs(t token.TokenType) bool {
 	return p.peekToken.Type == t
 }
 
-func (p *Parser) expectPeek(t token.TokenType) bool {
-	if p.peekTokenIs(t) {
-		p.nextToken()
-		return true
-	}
-	p.peekError(t)
-	return false
-}
-
-func (p *Parser) peekError(t token.TokenType) {
-	msg := fmt.Sprintf("line %d col %d: expected %s, got %s (%q)",
-		p.peekToken.Line, p.peekToken.Column, t, p.peekToken.Type, p.peekToken.Literal)
-	p.errors = append(p.errors, msg)
-}
-
 func (p *Parser) error(msg string) {
 	p.errors = append(p.errors, fmt.Sprintf("line %d col %d: %s", p.curToken.Line, p.curToken.Column, msg))
-}
-
-func (p *Parser) errorAt(line, col int, msg string) {
-	p.errors = append(p.errors, fmt.Sprintf("line %d col %d: %s", line, col, msg))
 }
 
 func (p *Parser) isSectionStart() bool {

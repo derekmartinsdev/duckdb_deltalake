@@ -1,4 +1,5 @@
 /transpiler
 *.exe
 .DS_Store
-.vscode/
+.vscode/coverage.out
+coverage.html

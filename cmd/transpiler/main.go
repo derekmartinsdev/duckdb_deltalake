@@ -37,12 +37,12 @@ func main() {
 			fmt.Fprintf(os.Stderr, "warning: unrecognized file extension for %q, processing anyway\n", path)
 		}
 		fmt.Fprintf(os.Stderr, "type: %s\n", typ)
-		f, err := os.Open(path)
+		f, err := os.Open(path) // #nosec G304 — CLI tool reads user-specified input file
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error reading file %q: %v\n", path, err)
 			os.Exit(1)
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		input = f
 	} else {
 		input = os.Stdin
@@ -66,12 +66,12 @@ func main() {
 
 	var w io.Writer
 	if output != "" {
-		f, err := os.Create(output)
+		f, err := os.Create(output) // #nosec G304 — CLI tool writes to user-specified output file
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error creating output file %q: %v\n", output, err)
 			os.Exit(1)
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		w = f
 	} else {
 		w = os.Stdout

@@ -79,6 +79,7 @@ var keywords = map[string]TokenType{
 	"json":        JSON,
 	"select":      SELECT,
 	"explode":     EXPLODE,
+	"array":       ARRAY,
 	"string":      TYPE_STRING,
 	"bigint":      BIGINT,
 	"date":        TYPE_DATE,

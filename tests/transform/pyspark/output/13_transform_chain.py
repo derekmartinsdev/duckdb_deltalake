@@ -9,6 +9,7 @@ df_transform_chain = df_transform_chain.select(
     F.get_json_object(F.col("message"), "$.raw_amount").alias("raw_amount"),
     F.get_json_object(F.col("message"), "$.raw_amount").alias("raw_amount").cast("string")
 )
+# ⚠️ 7 withColumn calls detected. Consider merging into a single select().
 df_transform_chain = df_transform_chain.withColumn("clean_amount", F.col("raw_amount"))
 df_transform_chain = df_transform_chain.withColumn("clean_amount", F.col("clean_amount").cast("decimal(18,2)"))
 df_transform_chain = df_transform_chain.withColumn("clean_amount", F.coalesce(F.col("clean_amount"), F.lit(0)))
