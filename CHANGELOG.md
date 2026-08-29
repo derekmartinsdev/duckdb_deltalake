@@ -57,3 +57,4 @@ All notable changes to the DuckDB DeltaLake Spark Transpiler.
 - Pipeline orchestration (`.pipeline.sieve` referencing other `.sieve` files)
 - Additional operators beyond `*` (multiplication)
 - `$` path shorthand in `get_json_object` (always generates `$.` prefix)
+- Multi-engine codegen (Spark, Airflow, DuckDB) — see [ADR-002](./docs/adr/002-pipeline-orchestration.md)
