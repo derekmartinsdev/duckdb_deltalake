@@ -224,7 +224,7 @@ func (p *Parser) parseJsonSelect() *ast.Extract {
 	}
 
 	p.nextToken()
-	js.Fields = p.parseExtractFields()
+	js.Fields = p.parseExtractFields(js.Path)
 
 	return &ast.Extract{JsonSelect: js}
 }
@@ -242,7 +242,7 @@ func (p *Parser) parseExplode() *ast.Extract {
 	explode := &ast.ExtractExplode{
 		Path:   path,
 		As:     "array",
-		Fields: p.parseExtractFields(),
+		Fields: p.parseExtractFields("exploded"),
 	}
 
 	return &ast.Extract{Explode: explode}
@@ -261,13 +261,13 @@ func (p *Parser) parseJsonExtract() *ast.Extract {
 	je := &ast.JsonExtract{
 		Path:   path,
 		As:     "array",
-		Fields: p.parseExtractFields(),
+		Fields: p.parseExtractFields("exploded"),
 	}
 
 	return &ast.Extract{JsonExtract: je}
 }
 
-func (p *Parser) parseExtractFields() []*ast.FieldDef {
+func (p *Parser) parseExtractFields(jsonCol string) []*ast.FieldDef {
 	var fields []*ast.FieldDef
 
 	for !p.isEOF() && !p.isSectionStart() && !p.isBodyKeyword() {
@@ -307,6 +307,7 @@ func (p *Parser) parseExtractFields() []*ast.FieldDef {
 				Alias:        alias,
 				DataType:     dataType,
 				ComputedExpr: computedExpr,
+				JsonColumn:   jsonCol,
 			})
 		} else {
 			break
@@ -329,35 +330,83 @@ func (p *Parser) parseSelectFields() []ast.SelectField {
 	var fields []ast.SelectField
 
 	for !p.isEOF() && !p.isSectionStart() && !p.isBodyKeyword() {
-		if p.curTokenIs(token.IDENT) {
-			path := p.parseDottedPath()
+		if p.curTokenIs(token.COMMA) {
+			p.nextToken()
+			continue
+		}
+		if !p.curTokenIs(token.IDENT) {
+			break
+		}
 
-			alias := ""
-			if p.curTokenIs(token.IDENT) && !p.isTypeKeyword(p.curToken) && !p.peekTokenIs(token.DOT) && p.curToken.Column > 1 {
-				alias = p.curToken.Literal
+		path := p.parseDottedPath()
+
+		alias := ""
+		function := ""
+
+		if isDateFunc(p.curToken) {
+			function = p.curToken.Literal
+			p.nextToken()
+			if p.curTokenIs(token.LPAREN) {
 				p.nextToken()
+				if p.curTokenIs(token.RPAREN) {
+					p.nextToken()
+				}
 			}
-			if alias == "" {
+		}
+
+		if p.curTokenIs(token.COMMA) {
+			p.nextToken()
+		}
+
+		if p.curTokenIs(token.IDENT) && !p.isTypeKeyword(p.curToken) && !p.peekTokenIs(token.DOT) && p.curToken.Column > 1 {
+			alias = p.curToken.Literal
+			p.nextToken()
+		}
+
+		if p.curTokenIs(token.COMMA) {
+			p.nextToken()
+		}
+
+		dataType := ""
+		if p.isTypeKeyword(p.curToken) {
+			dataType = p.parseDataType()
+		}
+
+		if p.curTokenIs(token.OR) {
+			p.nextToken()
+			if isDateFunc(p.curToken) {
+				p.nextToken()
+				if p.curTokenIs(token.LPAREN) {
+					p.nextToken()
+					if p.curTokenIs(token.RPAREN) {
+						p.nextToken()
+					}
+				}
+			}
+		}
+
+		if alias == "" {
+			if function != "" {
+				alias = function
+			} else {
 				parts := strings.Split(path, ".")
 				alias = parts[len(parts)-1]
 			}
-
-			dataType := ""
-			if p.isTypeKeyword(p.curToken) {
-				dataType = p.parseDataType()
-			}
-
-			fields = append(fields, ast.SelectField{
-				Name:     path,
-				Alias:    alias,
-				DataType: dataType,
-			})
-		} else {
-			break
 		}
+
+		fields = append(fields, ast.SelectField{
+			Name:     path,
+			Alias:    alias,
+			DataType: dataType,
+			Function: function,
+		})
 	}
 
 	return fields
+}
+
+func isDateFunc(t token.Token) bool {
+	return t.Type == token.YEAR || t.Type == token.MONTH || t.Type == token.DAY
 }
 
 func (p *Parser) parseDottedPath() string {
@@ -615,6 +664,13 @@ func (p *Parser) parseTransformBlock() []ast.TransformChain {
 				Type: "col",
 				Args: []string{sourcePath},
 			})
+
+			if p.isTypeKeyword(p.curToken) {
+				chain.Steps = append(chain.Steps, ast.TransformStep{
+					Type: "cast",
+					Args: []string{p.parseDataType()},
+				})
+			}
 
 			for p.curTokenIs(token.PIPE) {
 				p.nextToken()

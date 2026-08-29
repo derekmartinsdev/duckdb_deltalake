@@ -64,6 +64,7 @@ type FieldDef struct {
 	Alias        string
 	DataType     string   // "string", "bigint", "date(YYYY-MM-DD)", "decimal(18,2)"
 	ComputedExpr string   // e.g. "quantity * price"
+	JsonColumn   string   // json column to extract from (e.g. "message", "exploded")
 }
 
 type Join struct {
@@ -92,6 +93,7 @@ type SelectField struct {
 	Alias      string
 	DataType   string
 	Transform  *TransformChain
+	Function   string // "" or "year"/"month"/"day"
 }
 
 type TransformChain struct {
