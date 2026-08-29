@@ -66,3 +66,36 @@ Selects which codegen backend to use. Future engines:
 - Pipeline file becomes the single source of truth for deployment
 - Parser must support `@import`-style cross-file resolution
 - Codegen must be pluggable per engine (strategy pattern or interface)
+
+## Future: Automatic Tuning Suggestions
+
+Based on static analysis of the pipeline, the transpiler will generate a tuning report:
+
+### Detection rules
+
+| Pattern detected | Suggestion |
+|-----------------|------------|
+| ≥ 3 joins in a single section | Increase `spark.sql.shuffle.partitions` |
+| Window functions (`row_number`, `rank`, `lag`) | Switch to storage memory: `spark.memory.storageFraction` |
+| Large broadcast joins (small table + large table) | Adjust `spark.sql.autoBroadcastJoinThreshold` |
+| No `partitionBy` on sink | Warn: "Consider partitioning your output to avoid full scans" |
+| Many `withColumn` calls (≥ 5) | Suggest `select()` with all columns at once to avoid DAG bloat |
+
+### Output format
+
+The tuning report is emitted as a comment block at the top of the generated PySpark:
+
+```python
+# === Tuning Suggestions ===
+# ⚠️ 3 joins detected in 'enriched'. Consider:
+#    spark.conf.set("spark.sql.shuffle.partitions", 200)
+# ⚠️ 'enriched' has 7 withColumn calls. Consider merging into a single select().
+# === End Tuning Suggestions ===
+```
+
+### When to trigger
+
+The tuning report is **always generated** but can be silenced with:
+```
+engine spark notune
+```

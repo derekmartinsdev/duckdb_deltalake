@@ -73,9 +73,17 @@ func (p *Parser) expectPeek(t token.TokenType) bool {
 }
 
 func (p *Parser) peekError(t token.TokenType) {
-	msg := fmt.Sprintf("line %d col %d: expected next token to be %s, got %s instead",
-		p.peekToken.Line, p.peekToken.Column, t, p.peekToken.Type)
+	msg := fmt.Sprintf("line %d col %d: expected %s, got %s (%q)",
+		p.peekToken.Line, p.peekToken.Column, t, p.peekToken.Type, p.peekToken.Literal)
 	p.errors = append(p.errors, msg)
+}
+
+func (p *Parser) error(msg string) {
+	p.errors = append(p.errors, fmt.Sprintf("line %d col %d: %s", p.curToken.Line, p.curToken.Column, msg))
+}
+
+func (p *Parser) errorAt(line, col int, msg string) {
+	p.errors = append(p.errors, fmt.Sprintf("line %d col %d: %s", line, col, msg))
 }
 
 func (p *Parser) isSectionStart() bool {
@@ -189,6 +197,11 @@ func (p *Parser) parseExtract() *ast.Extract {
 	ext := &ast.Extract{}
 	p.nextToken()
 
+	if !p.curTokenIs(token.JSON) {
+		p.error("'extract' must be followed by 'json'. Did you mean 'extract json select ...' or 'extract json explode ...'?")
+		return ext
+	}
+
 	for p.curTokenIs(token.JSON) {
 		p.nextToken()
 
@@ -209,6 +222,7 @@ func (p *Parser) parseExtract() *ast.Extract {
 				ext.JsonExtract = je.JsonExtract
 			}
 		default:
+			p.error(fmt.Sprintf("after 'json' expected 'select', 'explode', or 'extract', got %q. Did you mean 'json select message' or 'json explode path array'?", p.curToken.Literal))
 			return ext
 		}
 	}
@@ -457,6 +471,7 @@ func (p *Parser) parseSink() *ast.Sink {
 	p.nextToken()
 
 	if !p.curTokenIs(token.S3) {
+		p.error("'to' must be followed by 's3'. Did you mean 'to s3'?")
 		return sink
 	}
 
@@ -513,6 +528,7 @@ func (p *Parser) parseDerivedSection(sec *ast.Section) *ast.Section {
 	p.nextToken()
 
 	if !p.curTokenIs(token.IDENT) {
+		p.error("expected left section name after '=', got " + p.curToken.Literal)
 		return sec
 	}
 	join.Left = p.curToken.Literal
@@ -531,11 +547,13 @@ func (p *Parser) parseDerivedSection(sec *ast.Section) *ast.Section {
 	}
 
 	if !p.curTokenIs(token.JOIN) {
+		p.error(fmt.Sprintf("expected join operator '/\\' after '%s', got %q. Did you mean '%s /\\ other_section'?", join.Left, p.curToken.Literal, join.Left))
 		return sec
 	}
 	p.nextToken()
 
 	if !p.curTokenIs(token.IDENT) {
+		p.error("expected right section name after '/\\', got " + p.curToken.Literal)
 		return sec
 	}
 	join.Right = p.curToken.Literal
@@ -554,6 +572,7 @@ func (p *Parser) parseDerivedSection(sec *ast.Section) *ast.Section {
 	}
 
 	if !p.curTokenIs(token.ARROW) {
+		p.error(fmt.Sprintf("expected '->' after join right side, got %q. Did you mean '%s /\\ %s -> condition'?", p.curToken.Literal, join.Left, join.Right))
 		return sec
 	}
 	p.nextToken()
