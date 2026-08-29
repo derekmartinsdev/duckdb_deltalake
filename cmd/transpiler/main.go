@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/derekmartinsdev/duckdb_deltalake/codegen"
 	"github.com/derekmartinsdev/duckdb_deltalake/parser"
@@ -10,11 +11,17 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintf(os.Stderr, "usage: transpiler <input.sprk>\n")
+		fmt.Fprintf(os.Stderr, "usage: transpiler <input.sieve>\n")
 		os.Exit(1)
 	}
 
 	path := os.Args[1]
+	typ, known := detectType(path)
+	if !known {
+		fmt.Fprintf(os.Stderr, "warning: unrecognized file extension for %q, processing anyway\n", path)
+	}
+	fmt.Fprintf(os.Stderr, "type: %s\n", typ)
+
 	content, err := os.ReadFile(path)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error reading file %q: %v\n", path, err)
@@ -32,4 +39,18 @@ func main() {
 	}
 
 	fmt.Print(codegen.Generate(program))
+}
+
+func detectType(path string) (string, bool) {
+	for _, suffix := range []string{
+		".pipeline.sieve",
+		".transform.sieve",
+		".quality.sieve",
+		".schedule.sieve",
+	} {
+		if strings.HasSuffix(path, suffix) {
+			return strings.TrimSuffix(suffix, ".sieve"), true
+		}
+	}
+	return "unknown", false
 }

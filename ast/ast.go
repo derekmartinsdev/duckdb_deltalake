@@ -59,10 +59,11 @@ type JsonExtract struct {
 }
 
 type FieldDef struct {
-	Name     string
-	Source   string   // e.g. "client.name"
-	Alias    string
-	DataType string   // "string", "bigint", "date(YYYY-MM-DD)", "decimal(18,2)"
+	Name         string
+	Source       string   // e.g. "client.name"
+	Alias        string
+	DataType     string   // "string", "bigint", "date(YYYY-MM-DD)", "decimal(18,2)"
+	ComputedExpr string   // e.g. "quantity * price"
 }
 
 type Join struct {
@@ -81,8 +82,9 @@ type JoinCondition struct {
 }
 
 type SelectStmt struct {
-	Fields []SelectField
-	Source string   // optional name for source if select is at section level
+	Fields     []SelectField
+	Transforms []TransformChain
+	Source     string   // optional name for source if select is at section level
 }
 
 type SelectField struct {

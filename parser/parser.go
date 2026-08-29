@@ -119,11 +119,19 @@ func (p *Parser) parseSection() *ast.Section {
 				section.Extracts = append(section.Extracts, ext)
 			}
 		case token.SELECT:
-			section.Select = p.parseSelect()
+			newSelect := p.parseSelect()
+			if section.Select != nil {
+				newSelect.Transforms = section.Select.Transforms
+			}
+			section.Select = newSelect
 		case token.TO:
 			section.Sink = p.parseSink()
 		case token.TRANSFORM:
-			p.nextToken()
+			transforms := p.parseTransformBlock()
+			if section.Select == nil {
+				section.Select = &ast.SelectStmt{}
+			}
+			section.Select.Transforms = transforms
 		case token.ASSIGN:
 			return p.parseDerivedSection(section)
 		default:
@@ -266,6 +274,16 @@ func (p *Parser) parseExtractFields() []*ast.FieldDef {
 		if p.curTokenIs(token.IDENT) {
 			source := p.parseDottedPath()
 
+			computedExpr := ""
+			if p.curTokenIs(token.ASTERISK) {
+				left := source
+				p.nextToken()
+				right := p.curToken.Literal
+				p.nextToken()
+				computedExpr = left + " * " + right
+				source = ""
+			}
+
 			alias := ""
 			if p.curTokenIs(token.IDENT) && !p.isTypeKeyword(p.curToken) && !p.peekTokenIs(token.DOT) && p.curToken.Column > 1 {
 				alias = p.curToken.Literal
@@ -284,10 +302,11 @@ func (p *Parser) parseExtractFields() []*ast.FieldDef {
 			}
 
 			fields = append(fields, &ast.FieldDef{
-				Name:     name,
-				Source:   source,
-				Alias:    alias,
-				DataType: dataType,
+				Name:         name,
+				Source:       source,
+				Alias:        alias,
+				DataType:     dataType,
+				ComputedExpr: computedExpr,
 			})
 		} else {
 			break
@@ -539,13 +558,114 @@ func (p *Parser) parseDerivedSection(sec *ast.Section) *ast.Section {
 	for !p.curTokenIs(token.EOF) && !p.isSectionStart() {
 		switch {
 		case p.curTokenIs(token.SELECT):
-			sec.Select = p.parseSelect()
+			newSelect := p.parseSelect()
+			if sec.Select != nil {
+				newSelect.Transforms = sec.Select.Transforms
+			}
+			sec.Select = newSelect
 		case p.curTokenIs(token.TO):
 			sec.Sink = p.parseSink()
+		case p.curTokenIs(token.TRANSFORM):
+			transforms := p.parseTransformBlock()
+			if sec.Select == nil {
+				sec.Select = &ast.SelectStmt{}
+			}
+			sec.Select.Transforms = transforms
 		default:
 			p.nextToken()
 		}
 	}
 
 	return sec
+}
+
+func isTransformKeyword(t token.TokenType) bool {
+	switch t {
+	case token.CAST, token.DEFAULT_KW, token.REPLACE, token.PREFIX, token.HASH:
+		return true
+	}
+	return false
+}
+
+func (p *Parser) parseTransformBlock() []ast.TransformChain {
+	p.nextToken()
+
+	var transforms []ast.TransformChain
+
+	for !p.isEOF() && !p.isSectionStart() &&
+		!p.curTokenIs(token.SELECT) &&
+		!p.curTokenIs(token.TO) &&
+		!p.curTokenIs(token.FROM) &&
+		!p.curTokenIs(token.EXTRACT) &&
+		!p.curTokenIs(token.ASSIGN) {
+
+		if p.curTokenIs(token.IDENT) {
+			alias := p.curToken.Literal
+			p.nextToken()
+
+			if !p.curTokenIs(token.ASSIGN) {
+				continue
+			}
+			p.nextToken()
+
+			sourcePath := p.parseDottedPath()
+
+			chain := ast.TransformChain{Alias: alias}
+			chain.Steps = append(chain.Steps, ast.TransformStep{
+				Type: "col",
+				Args: []string{sourcePath},
+			})
+
+			for p.curTokenIs(token.PIPE) {
+				p.nextToken()
+
+				if !p.curTokenIs(token.IDENT) && !isTransformKeyword(p.curToken.Type) {
+					break
+				}
+				stepType := p.curToken.Literal
+				p.nextToken()
+
+				var args []string
+				if p.curTokenIs(token.LPAREN) {
+					args = p.parseArgsList()
+				} else if p.isTypeKeyword(p.curToken) {
+					args = []string{p.parseDataType()}
+				}
+
+				if p.isTypeKeyword(p.curToken) {
+					p.parseDataType()
+				}
+
+				chain.Steps = append(chain.Steps, ast.TransformStep{
+					Type: stepType,
+					Args: args,
+				})
+			}
+
+			transforms = append(transforms, chain)
+		} else {
+			break
+		}
+	}
+
+	return transforms
+}
+
+func (p *Parser) parseArgsList() []string {
+	var args []string
+	p.nextToken()
+
+	for !p.isEOF() && !p.curTokenIs(token.RPAREN) {
+		args = append(args, p.curToken.Literal)
+		p.nextToken()
+		if p.curTokenIs(token.COMMA) {
+			p.nextToken()
+		}
+	}
+
+	if p.curTokenIs(token.RPAREN) {
+		p.nextToken()
+	}
+
+	return args
 }
