@@ -299,7 +299,7 @@ func (p *Parser) parseExtractFields(jsonCol string) []*ast.FieldDef {
 			}
 
 			alias := ""
-if p.curTokenIs(token.IDENT) && !p.isTypeKeyword(p.curToken) && !p.peekTokenIs(token.DOT) && p.curToken.Column > 1 && !isDateFunc(p.peekToken) && !p.isTypeKeyword(p.peekToken) {
+			if p.curTokenIs(token.IDENT) && !p.isTypeKeyword(p.curToken) && !p.peekTokenIs(token.DOT) && p.curToken.Column > 1 && !isDateFunc(p.peekToken) && !p.isTypeKeyword(p.peekToken) {
 				alias = p.curToken.Literal
 				p.nextToken()
 			}
